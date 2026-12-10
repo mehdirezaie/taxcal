@@ -11,10 +11,10 @@
   <main class="container">
     <header>
       <div class="section-title">
-      <h1>Federal Tax & Alternative Minimum Tax Calculator</h1>
+      <h1>Federal + California Tax & AMT Calculator</h1>
       <button class="secondary" id="themeToggle">🌙 Dark mode</button>
       </div>
-      <p>2026 federal tax estimate for salary, RSUs, NSOs, ISOs, capital gains, dividends, and NIIT.</p>
+      <p>2026 federal and California tax estimate for salary, RSUs, NSOs, ISOs, capital gains, dividends, NIIT, and payroll taxes.</p>
     </header>
 
     <section class="card">
@@ -26,14 +26,20 @@
             <option value="married">Married</option>
           </select>
         </label>
+        <label>Include California tax
+          <select id="useCA">
+            <option value="yes">Yes</option>
+            <option value="no">No</option>
+          </select>
+        </label>
         <label>Salary
           <input id="salary" type="number" value="100000" min="0" step="100">
         </label>
-        <label>SALT deduction (state/local taxes, itemized)
-          <input id="saltDeduction" type="number" value="" min="0" step="100" placeholder="leave blank if not itemizing">
+        <label>Property tax (CA income tax is added to SALT automatically)
+          <input id="saltDeduction" type="number" value="" min="0" step="100" placeholder="leave blank if none">
         </label>
         <label>Other itemized deductions (mortgage interest, charitable, etc.)
-          <input id="otherItemized" type="number" value="" min="0" step="100" placeholder="leave blank if not itemizing">
+          <input id="otherItemized" type="number" value="" min="0" step="100" placeholder="leave blank if none">
         </label>
         <label>Pre-tax 401(k)
           <input id="pretax401k" type="number" value="0" min="0" step="100">
@@ -99,13 +105,14 @@
     </section>
     <footer>
       <p>
-        <strong>Federal tax estimate only.</strong>
-        This calculator estimates ordinary federal income tax, AMT, and NIIT based on
-        the assumptions entered. It does not calculate payroll taxes, tax
-        credits, AMT credit carryforwards, state taxes, withholding, foreign-income
-        MAGI addbacks, passive activity loss limitations, or all IRS adjustments.
-        ISO qualification, AMT treatment, and rental/royalty netting may require
-        additional analysis. Use at your own risk.
+        <strong>Estimate only.</strong>
+        This calculator estimates federal income tax, AMT, NIIT, Social Security
+        and Medicare tax, and California income tax, CA AMT, and SDI, based on the
+        assumptions entered. It does not model tax credits, AMT credit carryforwards,
+        withholding or estimated payments, part-year California residency, California's
+        high-income itemized deduction limit, passive activity loss limits, or all
+        IRS and FTB adjustments. ISO qualification, AMT treatment, and rental/royalty
+        netting may require additional analysis. Use at your own risk.
       </p>
     </footer>
   </main>
