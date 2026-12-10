@@ -13,18 +13,21 @@ const LTCG_BRACKETS = {
   single: [[49450,0],[545500,.15],[Infinity,.20]],
   married: [[98900,0],[613700,.15],[Infinity,.20]]
 };
-// california
+
+// California 2026 (FTB memo, Sept 3, 2026). First and top brackets are official;
+// middle thresholds are 2025 x 1.034 (verify against the 2026 Schedule X/Y).
 const CA_BRACKETS = {
-  single: [[11456,.01],[27157,.02],[42861,.04],[59498,.06],[75197,.08],[384110,.093],[460927,.103],[768214,.113],[Infinity,.123]],
-  married: [[22912,.01],[54314,.02],[85722,.04],[118996,.06],[150394,.08],[768220,.093],[921854,.103],[1536428,.113],[Infinity,.123]]
+  single: [[11456,.01],[27157,.02],[42861,.04],[59498,.06],[75197,.08],[384110,.093],[460927,.103],[768213,.113],[Infinity,.123]],
+  married: [[22912,.01],[54314,.02],[85722,.04],[118996,.06],[150394,.08],[768220,.093],[921854,.103],[1536426,.113],[Infinity,.123]]
 };
 const CA_STANDARD_DEDUCTION = {single:5900, married:11800};
 const CA_MHST_THRESHOLD = 1000000, CA_MHST_RATE = .01;   // +1% over $1M
 const CA_AMT_RATE = .07;
-const CA_AMT_EXEMPTION = {single:92749, married:123667};
-const CA_AMT_PHASEOUT_START = {single:347808, married:463745};
+const CA_AMT_EXEMPTION = {single:95902, married:127872};
+const CA_AMT_PHASEOUT_START = {single:359622, married:479512};
 const CA_AMT_PHASEOUT_RATE = .25;
-const CA_SDI_RATE = .013; 
+const CA_ITEMIZED_PHASEOUT_START = {single:260778, married:521561};
+const CA_SDI_RATE = .013;   // verify; no wage cap
 
 const NIIT_THRESHOLD = {single:200000, married:250000};
 const NIIT_RATE = .038;
@@ -34,7 +37,7 @@ const SALT_PHASEOUT_RATE = .30;
 const SALT_FLOOR = 10000;
 const ADDL_MEDICARE_THRESHOLD = {single:200000, married:250000};
 const ADDL_MEDICARE_RATE = .009;
-const SS_WAGE_BASE = 184500, SS_RATE = .062, MEDICARE_RATE = .0145;
+const SS_WAGE_BASE = 184500, SS_RATE = .062, MEDICARE_RATE = .0145;   // verify wage base
 
 const $ = id => document.getElementById(id);
 const money = n => (n < 0 ? "-$" : "$") + Math.round(Math.abs(n)).toLocaleString("en-US");
@@ -51,11 +54,16 @@ function bracketTax(income, brackets) {
 
 function calculateCA({status, income, pretax401k, propertyTax, otherItemized, isoAdjustment, wages}) {
   // CA rules: no cap-gains discount, HSA NOT deductible, state income tax NOT deductible,
-  // no SALT cap on property tax.
+  // no SALT cap on property tax, itemized deductions reduced at high income.
   const caIncome = income - pretax401k;
   const itemized = propertyTax + otherItemized;
-  const usingItemized = itemized > CA_STANDARD_DEDUCTION[status];
-  const deduction = usingItemized ? itemized : CA_STANDARD_DEDUCTION[status];
+  const reduction = Math.min(
+    .06 * Math.max(0, caIncome - CA_ITEMIZED_PHASEOUT_START[status]),
+    .8 * itemized
+  );
+  const allowedItemized = itemized - reduction;
+  const usingItemized = allowedItemized > CA_STANDARD_DEDUCTION[status];
+  const deduction = usingItemized ? allowedItemized : CA_STANDARD_DEDUCTION[status];
   const taxable = Math.max(0, caIncome - deduction);
   const regularTax = bracketTax(taxable, CA_BRACKETS[status])
     + Math.max(0, taxable - CA_MHST_THRESHOLD) * CA_MHST_RATE;
@@ -90,14 +98,7 @@ function readGrants(container) {
 }
 
 function federalTax(income, status) {
-  let tax = 0, previous = 0;
-  for (const [limit, rate] of FEDERAL_BRACKETS[status]) {
-    const taxable = Math.min(income, limit) - previous;
-    if (taxable <= 0) break;
-    tax += taxable * rate;
-    previous = limit;
-  }
-  return tax;
+  return bracketTax(income, FEDERAL_BRACKETS[status]);
 }
 
 function amtExemption(amti, status) {
@@ -177,15 +178,15 @@ function calculate() {
   const isoExerciseValue = isos.reduce((s,x) => s + x.shares * (x.strike || 0),0);
   const isoLimitWarning = isoExerciseValue > 100000;
 
-  // LTCG + qualified dividends (capGainsAndQDI) are taxed differently than ordinary income,
+  // LTCG + qualified dividends are taxed differently than ordinary income,
   // so they're kept out of ordinaryGrossIncome and stacked on top separately.
   const ordinaryGrossIncome = salary + rsuIncome + nsoIncome + interestIncome + nonQualDiv + rentalRoyalty;
 
-  // MAGI needed up front to determine the SALT deduction cap (OBBBA phaseout depends on MAGI).
+  // MAGI needed up front to determine the SALT deduction cap.
   const preCapMagi = ordinaryGrossIncome + capGainsAndQDI - pretax401k - hsa;
 
   const useCA = $("useCA").value === "yes";
-  const propertyTax = Number(saltInput) || 0;   // the old SALT box now means property tax
+  const propertyTax = Number(saltInput) || 0;   // the SALT box now means property tax
   const ca = useCA ? calculateCA({
     status, income: ordinaryGrossIncome + capGainsAndQDI, pretax401k,
     propertyTax, otherItemized: Number(otherInput) || 0, isoAdjustment, wages: medicareWages
@@ -205,16 +206,16 @@ function calculate() {
   const regularTax = federalTax(taxableIncome, status) + capGainsTax;
   const amtiAddback = usingItemized ? saltDeduction : STANDARD_DEDUCTION[status];
   const amti = taxableIncome + isoAdjustment + amtiAddback + capGainsAndQDI;
-  const amtExemptionAmount = amtExemption(amti, status);
   const tentativeAMT = tentativeAMTWithCapGains(amti, capGainsAndQDI, status);
   const additionalAMT = Math.max(0, tentativeAMT - regularTax);
   const amtTriggeredWarning = additionalAMT > 0;
 
-  // MAGI recomputed here is identical to preCapMagi (same inputs, order doesn't matter for this formula);
-  // kept as its own variable for readability at the point of use.
-  const magi = ordinaryGrossIncome + capGainsAndQDI - pretax401k - hsa;
+  const magi = preCapMagi;
   const niit = niitTax(magi, netInvestmentIncome, status);
   const totalFederalTax = regularTax + additionalAMT + niit + addlMedicare;
+  const caTotal = ca ? ca.regularTax + ca.additionalAMT + ca.sdi : 0;
+  const totalTax = totalFederalTax + payrollTax + caTotal;
+
   const summaryRows = [
     {
       label: "Total Income",
@@ -254,20 +255,23 @@ function calculate() {
       value: addlMedicare,
       breakdown: [["Medicare Wages", medicareWages], ["Threshold", ADDL_MEDICARE_THRESHOLD[status]]]
     },
-    { label: "Total Federal Tax", 
-      value: totalFederalTax, 
-      breakdown: null, highlight: true 
-    },
+    { label: "Total Federal Tax", value: totalFederalTax, breakdown: null, highlight: true },
     { label: "Social Security + Medicare", value: payrollTax, breakdown: null },
     ...(ca ? [
-    { label: "California Tax", value: ca.regularTax + ca.additionalAMT,
-      breakdown: [["CA taxable income", ca.taxable], ["Regular CA tax", ca.regularTax], ["CA AMT (7%)", ca.additionalAMT]] },
-    { label: "CA SDI", value: ca.sdi, breakdown: null },
-    { label: "Total Federal + CA", value: totalFederalTax + ca.regularTax + ca.additionalAMT + ca.sdi + payrollTax,
-      breakdown: null, highlight: true }
-    ] : [])
+      {
+        label: "California Tax",
+        value: ca.regularTax + ca.additionalAMT,
+        breakdown: [["CA taxable income", ca.taxable], ["Regular CA tax", ca.regularTax], ["CA AMT (7%)", ca.additionalAMT]]
+      },
+      { label: "CA SDI", value: ca.sdi, breakdown: null }
+    ] : []),
+    {
+      label: "Total Tax",
+      value: totalTax,
+      breakdown: [["Federal", totalFederalTax], ["Social Security + Medicare", payrollTax], ["California + SDI", caTotal]],
+      highlight: true
+    }
   ];
-
 
   $("results").innerHTML =
     (isoLimitWarning
